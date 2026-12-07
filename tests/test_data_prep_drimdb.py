@@ -108,6 +108,33 @@ def test_build_subset_writes_manifest_ground_truth_and_copies(
         assert entry["metadata"]["source_label"] == entry["quality_label"]
 
 
+def test_build_subset_can_select_all_images_for_a_full_split(
+    tmp_path: Path, drimdb_root: Path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "processed" / "manifest.jsonl"
+    ground_truth = tmp_path / "processed" / "ground_truth.jsonl"
+    images_dir = tmp_path / "processed" / "images"
+
+    count, class_counts = build_subset(
+        data_dir=drimdb_root,
+        output=output,
+        ground_truth_output=ground_truth,
+        images_dir=images_dir,
+        per_class=10**9,
+        seed=42,
+        query="Assign a score from 1 to 5.",
+        copy_images=False,
+        path_mode="absolute",
+        split="full",
+    )
+
+    assert count == 9
+    assert class_counts == {"Good": 3, "Bad": 3, "Outlier": 3}
+    manifest = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+    assert all(entry["split"] == "full" for entry in manifest)
+
+
 def test_build_subset_rejects_invalid_per_class(tmp_path: Path, drimdb_root: Path):
     with pytest.raises(ValueError, match="at least 1"):
         build_subset(

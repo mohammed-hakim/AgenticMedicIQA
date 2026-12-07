@@ -127,6 +127,7 @@ def build_subset(
     query: str,
     copy_images: bool,
     path_mode: str,
+    split: str = "pilot",
 ) -> Tuple[int, Dict[str, int]]:
     """Build the manifest and ground-truth files. Returns (count, class counts)."""
     if per_class < 1:
@@ -178,7 +179,7 @@ def build_subset(
             entry = {
                 "sample_id": sample_id,
                 "dataset": "drimdb",
-                "split": "pilot",
+                "split": split,
                 "query": query,
                 "image_path": manifest_image_path,
                 "mos": CLASS_TO_MOS[label],
@@ -256,6 +257,16 @@ def main() -> int:
         help="Number of images to sample from each quality class (default: 10)",
     )
     parser.add_argument(
+        "--all",
+        action="store_true",
+        help="Use every readable original image instead of sampling per class",
+    )
+    parser.add_argument(
+        "--split",
+        default="pilot",
+        help="Value stored in the manifest 'split' field (default: pilot; use 'full' for all images)",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -281,6 +292,7 @@ def main() -> int:
     parser.set_defaults(copy_images=True)
 
     args = parser.parse_args()
+    per_class = 10**9 if args.all else args.per_class
 
     try:
         count, counts = build_subset(
@@ -288,11 +300,12 @@ def main() -> int:
             output=args.output,
             ground_truth_output=args.ground_truth_output,
             images_dir=args.images_dir,
-            per_class=args.per_class,
+            per_class=per_class,
             seed=args.seed,
             query=args.query,
             copy_images=args.copy_images,
             path_mode=args.path_mode,
+            split=args.split,
         )
     except Exception as exc:
         logger.error("Failed to prepare DRIMDB subset: %s", exc)

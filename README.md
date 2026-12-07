@@ -562,6 +562,59 @@ python scripts/eval_medical_iqa.py \
 On Windows PowerShell, set `$env:AGENTIC_EXCLUDED_TOOLS = "QAlign"` instead of
 using `export`.
 
+### Full DRIMDB evaluation (216 images)
+
+Use `--all` to include every readable original and `--split full` so the
+manifest does not label the run as a pilot. Run inference in chunks with
+`--resume` to avoid losing progress if the Kaggle session stops:
+
+```bash
+python scripts/data_prep/prepare_drimdb.py \
+  --data-dir data/raw/drimdb \
+  --all \
+  --split full \
+  --output data/processed/drimdb_full/manifest.jsonl \
+  --ground-truth-output data/processed/drimdb_full/ground_truth.jsonl \
+  --no-copy-images
+
+for i in 1 2 3 4 5; do
+  python run_pipeline.py \
+    --input data/processed/drimdb_full/manifest.jsonl \
+    --output results/drimdb_full.jsonl \
+    --resume \
+    --retry-missing-score \
+    --max-samples 50 \
+    --max-replan 1 \
+    --backend-override planner.backend=openai.gpt-6-luna \
+    --backend-override executor.backend=openai.gpt-6-luna \
+    --backend-override summarizer.backend=openai.gpt-6-luna
+done
+```
+
+Evaluate the fused output, the Good-vs-Bad sensitivity analysis, and the
+classical-QC baseline:
+
+```bash
+GT=data/processed/drimdb_full/ground_truth.jsonl
+PRED=results/drimdb_full.jsonl
+
+python scripts/eval_medical_iqa.py --input "$PRED" --ground-truth "$GT" \
+  --output results/drimdb_full_eval.json
+
+python scripts/eval_medical_iqa.py --input "$PRED" --ground-truth "$GT" \
+  --exclude-labels Outlier \
+  --output results/drimdb_full_eval_good_bad.json
+
+python scripts/eval_medical_iqa.py --input "$PRED" --ground-truth "$GT" \
+  --score-source tool_mean \
+  --output results/drimdb_full_eval_tool_mean.json
+```
+
+The `tool_mean` source is a classical-QC baseline computed from the Executor's
+normalized tool scores; it does not require a second inference run. Full-set
+runs should report per-class recall, macro F1, and threshold-independent AUC in
+addition to SRCC, because the three DRIMDB classes are imbalanced.
+
 Notes:
 
 - Use only the 216 top-level originals. Some redistributions include a nested

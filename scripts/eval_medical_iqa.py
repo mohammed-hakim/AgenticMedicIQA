@@ -305,6 +305,75 @@ def confusion_matrix(
     return matrix
 
 
+def _classification_metrics(
+    true_labels: Sequence[str],
+    predicted_labels: Sequence[str],
+) -> Dict[str, Any]:
+    """Compute macro F1, balanced accuracy, and per-label precision/recall/F1."""
+    labels = [
+        label
+        for label in ORDINAL_LABELS
+        if label in set(true_labels) or label in set(predicted_labels)
+    ]
+    per_label: Dict[str, Dict[str, float]] = {}
+    recalls: List[float] = []
+    f1_values: List[float] = []
+
+    for label in labels:
+        tp = sum(1 for t, p in zip(true_labels, predicted_labels) if t == label and p == label)
+        fp = sum(1 for t, p in zip(true_labels, predicted_labels) if t != label and p == label)
+        fn = sum(1 for t, p in zip(true_labels, predicted_labels) if t == label and p != label)
+        precision = tp / (tp + fp) if (tp + fp) else 0.0
+        recall = tp / (tp + fn) if (tp + fn) else 0.0
+        f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+        per_label[label] = {
+            "precision": float(precision),
+            "recall": float(recall),
+            "f1": float(f1),
+        }
+        f1_values.append(f1)
+        if tp + fn:
+            recalls.append(recall)
+
+    return {
+        "macro_f1": float(np.mean(f1_values)) if f1_values else None,
+        "balanced_accuracy": float(np.mean(recalls)) if recalls else None,
+        "per_label": per_label,
+    }
+
+
+def _binary_auc(
+    labels: Sequence[str],
+    scores: Sequence[float],
+    positive_label: str,
+) -> Optional[float]:
+    """Rank-based AUC with average ranks for tied scores.
+
+    Implemented directly to keep the evaluator usable without scikit-learn.
+    """
+    y = np.asarray([1 if label == positive_label else 0 for label in labels], dtype=int)
+    values = np.asarray(scores, dtype=float)
+    if y.size != values.size or y.sum() == 0 or y.sum() == y.size:
+        return None
+
+    order = np.argsort(values, kind="mergesort")
+    sorted_values = values[order]
+    ranks = np.empty(values.size, dtype=float)
+    index = 0
+    while index < order.size:
+        end = index
+        while end + 1 < order.size and sorted_values[end + 1] == sorted_values[index]:
+            end += 1
+        average_rank = (index + 1 + end + 1) / 2.0
+        ranks[order[index : end + 1]] = average_rank
+        index = end + 1
+
+    n_pos = int(y.sum())
+    n_neg = int(y.size - n_pos)
+    auc = (ranks[y == 1].sum() - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg)
+    return float(auc)
+
+
 def _safe_correlation(function, predictions: np.ndarray, truth: np.ndarray) -> Optional[float]:
     if len(predictions) < 2 or len(np.unique(predictions)) < 2 or len(np.unique(truth)) < 2:
         return None
@@ -328,7 +397,14 @@ def compute_metrics(
 
     errors = pred - truth
     kappa = quadratic_weighted_kappa(true_labels, predicted_labels)
-    accuracy = float(np.mean(np.asarray(true_labels) == np.asarray(predicted_labels)))
+    true_labels_array = np.asarray(true_labels)
+    predicted_labels_array = np.asarray(predicted_labels)
+    accuracy = float(np.mean(true_labels_array == predicted_labels_array))
+    classification = _classification_metrics(true_labels, predicted_labels)
+
+    good_bad_mask = np.isin(true_labels_array, ["Good", "Bad"])
+    good_outlier_mask = np.isin(true_labels_array, ["Good", "Outlier"])
+    bad_outlier_mask = np.isin(true_labels_array, ["Bad", "Outlier"])
 
     return {
         "n_samples": int(pred.size),
@@ -338,12 +414,30 @@ def compute_metrics(
         "mae": float(np.mean(np.abs(errors))),
         "rmse": float(np.sqrt(np.mean(errors ** 2))),
         "ordinal_accuracy": accuracy,
+        "balanced_accuracy": classification["balanced_accuracy"],
+        "macro_f1": classification["macro_f1"],
         "quadratic_weighted_kappa": kappa,
+        "good_bad_auc": _binary_auc(
+            true_labels_array[good_bad_mask].tolist(),
+            pred[good_bad_mask].tolist(),
+            "Good",
+        ),
+        "good_outlier_auc": _binary_auc(
+            true_labels_array[good_outlier_mask].tolist(),
+            pred[good_outlier_mask].tolist(),
+            "Good",
+        ),
+        "bad_outlier_auc": _binary_auc(
+            true_labels_array[bad_outlier_mask].tolist(),
+            pred[bad_outlier_mask].tolist(),
+            "Bad",
+        ),
         "prediction_mean": float(np.mean(pred)),
         "prediction_std": float(np.std(pred)),
         "prediction_min": float(np.min(pred)),
         "prediction_max": float(np.max(pred)),
         "confusion_matrix": confusion_matrix(true_labels, predicted_labels),
+        "per_label": classification["per_label"],
     }
 
 
@@ -373,7 +467,12 @@ def bootstrap_metrics(
         "mae": [],
         "rmse": [],
         "ordinal_accuracy": [],
+        "balanced_accuracy": [],
+        "macro_f1": [],
         "quadratic_weighted_kappa": [],
+        "good_bad_auc": [],
+        "good_outlier_auc": [],
+        "bad_outlier_auc": [],
     }
     skipped = {name: 0 for name in metric_values}
 
@@ -576,7 +675,12 @@ def print_summary(report: Dict[str, Any]) -> None:
         "mae",
         "rmse",
         "ordinal_accuracy",
+        "balanced_accuracy",
+        "macro_f1",
         "quadratic_weighted_kappa",
+        "good_bad_auc",
+        "good_outlier_auc",
+        "bad_outlier_auc",
     )}
     bootstrap_view = {"point": point_metrics, "intervals": intervals}
 

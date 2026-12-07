@@ -109,9 +109,30 @@ def test_compute_metrics_confusion_matrix_and_errors():
     assert metrics["mae"] == pytest.approx(0.0)
     assert metrics["rmse"] == pytest.approx(0.0)
     assert metrics["ordinal_accuracy"] == pytest.approx(1.0)
+    assert metrics["balanced_accuracy"] == pytest.approx(1.0)
+    assert metrics["macro_f1"] == pytest.approx(1.0)
     assert metrics["quadratic_weighted_kappa"] == pytest.approx(1.0)
+    assert metrics["good_bad_auc"] == pytest.approx(1.0)
+    assert metrics["good_outlier_auc"] == pytest.approx(1.0)
+    assert metrics["bad_outlier_auc"] == pytest.approx(1.0)
     assert metrics["confusion_matrix"]["Good"]["Good"] == 1
     assert metrics["confusion_matrix"]["Bad"]["Outlier"] == 0
+
+
+def test_compute_metrics_classification_and_good_bad_auc():
+    predictions = [2.0, 4.0, 2.0, 4.0]
+    truth = [5.0, 5.0, 3.0, 3.0]
+    true_labels = ["Good", "Good", "Bad", "Bad"]
+    predicted_labels = ["Bad", "Good", "Bad", "Good"]
+
+    metrics = compute_metrics(predictions, truth, true_labels, predicted_labels)
+
+    assert metrics["ordinal_accuracy"] == pytest.approx(0.5)
+    assert metrics["balanced_accuracy"] == pytest.approx(0.5)
+    assert metrics["macro_f1"] == pytest.approx(0.5)
+    assert metrics["good_bad_auc"] == pytest.approx(0.5)
+    assert metrics["confusion_matrix"]["Good"] == {"Outlier": 0, "Bad": 1, "Good": 1}
+    assert metrics["confusion_matrix"]["Bad"] == {"Outlier": 0, "Bad": 1, "Good": 1}
 
 
 def test_evaluate_joins_by_sample_id_and_bootstraps():
