@@ -564,9 +564,28 @@ using `export`.
 
 ### Full DRIMDB evaluation (216 images)
 
-Use `--all` to include every readable original and `--split full` so the
-manifest does not label the run as a pilot. Run inference in chunks with
-`--resume` to avoid losing progress if the Kaggle session stops:
+The full run is one command:
+
+```bash
+bash scripts/run_drimdb_full.sh
+```
+
+It locates DRIMDB under `DRIMDB_DATA_DIR`, `data/raw/drimdb`, or `/kaggle/input`,
+prepares the full manifest, checks for the expected 216 images, runs a
+one-sample smoke test, processes inference in resumable chunks, and writes the
+all-class, Good-vs-Bad, tool-only baseline, and out-of-fold calibration reports
+under `results/`.
+
+On Kaggle, attach the public dataset instead of relying on a runtime download:
+
+1. **Add Input** -> **Datasets**
+2. Search for `drimdb-diabetic-retinopathy-images-database`
+3. Add it, then run the script above.
+
+The script does not copy images out of `/kaggle/input`; the manifest references
+them in place.
+
+Manual equivalent, if you want to run the steps yourself:
 
 ```bash
 python scripts/data_prep/prepare_drimdb.py \
@@ -589,12 +608,7 @@ for i in 1 2 3 4 5; do
     --backend-override executor.backend=openai.gpt-6-luna \
     --backend-override summarizer.backend=openai.gpt-6-luna
 done
-```
 
-Evaluate the fused output, the Good-vs-Bad sensitivity analysis, and the
-classical-QC baseline:
-
-```bash
 GT=data/processed/drimdb_full/ground_truth.jsonl
 PRED=results/drimdb_full.jsonl
 
@@ -608,12 +622,18 @@ python scripts/eval_medical_iqa.py --input "$PRED" --ground-truth "$GT" \
 python scripts/eval_medical_iqa.py --input "$PRED" --ground-truth "$GT" \
   --score-source tool_mean \
   --output results/drimdb_full_eval_tool_mean.json
+
+python scripts/calibrate_scores.py \
+  --input results/drimdb_full_eval.json \
+  --output results/drimdb_full_calibration.json
 ```
 
 The `tool_mean` source is a classical-QC baseline computed from the Executor's
-normalized tool scores; it does not require a second inference run. Full-set
-runs should report per-class recall, macro F1, and threshold-independent AUC in
-addition to SRCC, because the three DRIMDB classes are imbalanced.
+normalized tool scores; it does not require a second inference run. The
+calibration script reports 5-fold out-of-fold isotonic metrics as a diagnostic
+for score compression, not as a new benchmark. Full-set runs should report
+per-class recall, macro F1, and threshold-independent AUC in addition to SRCC,
+because the three DRIMDB classes are imbalanced.
 
 Notes:
 

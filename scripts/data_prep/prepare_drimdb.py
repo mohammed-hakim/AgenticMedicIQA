@@ -311,7 +311,7 @@ def main() -> int:
         logger.error("Failed to prepare DRIMDB subset: %s", exc)
         return 1
 
-    print("\nDRIMDB pilot prepared")
+    print(f"\nDRIMDB {args.split} prepared")
     print(f"  total samples: {count}")
     for label in CLASS_ORDER:
         print(f"  {label}: {counts.get(label, 0)}")
