@@ -472,13 +472,6 @@ def main(
             image_path = sample.get('image_path', '')
             reference_path = sample.get('reference_path')
 
-            if _PROGRESS_ONLY:
-                print(
-                    f"image {completed_before + idx}/{progress_total} | "
-                    f"requests {get_request_count()}",
-                    flush=True,
-                )
-
             progress.update(task, description=f"[cyan]Processing {sample_id}...")
             logger.info(f"[{idx}/{len(samples_to_process)}] Processing sample: {sample_id}")
 
@@ -551,6 +544,13 @@ def main(
                     logger.error(f"Could not write error result: {write_error}")
             
             progress.update(task, advance=1)
+
+            if _PROGRESS_ONLY:
+                print(
+                    f"image {completed_before + idx}/{progress_total} | "
+                    f"requests {get_request_count()}",
+                    flush=True,
+                )
     
     # Print summary
     total_time = time.time() - stats["start_time"]
