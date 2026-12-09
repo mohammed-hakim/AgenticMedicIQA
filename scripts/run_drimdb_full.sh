@@ -22,6 +22,7 @@
 #   DRIMDB_MAX_CHUNKS        Maximum chunks per invocation (default: 12)
 #   DRIMDB_SMOKE_TEST        Set to 0 to skip the one-sample smoke test
 #   DRIMDB_ALLOW_PARTIAL     Set to 1 to continue when counts differ from 216
+#   DRIMDB_PROGRESS_INTERVAL Seconds between progress lines (default: 30)
 #   AGENTIC_EXCLUDED_TOOLS   Tools to hide (default: QAlign)
 #   PYTHON                   Python executable (default: python)
 
@@ -47,6 +48,7 @@ EVAL_GOOD_BAD="results/drimdb_full_eval_good_bad.json"
 EVAL_TOOL_MEAN="results/drimdb_full_eval_tool_mean.json"
 CALIBRATION="results/drimdb_full_calibration.json"
 SMOKE_OUTPUT="results/drimdb_full_smoke.jsonl"
+REQUEST_COUNT_FILE="results/drimdb_full_requests.txt"
 DATASET_URL="https://www.kaggle.com/api/v1/datasets/download/subhajournal/drimdb-diabetic-retinopathy-images-database"
 
 if [[ "$BACKEND" == openai.* ]] && [ -z "${OPENAI_API_KEY:-}" ]; then
@@ -175,6 +177,12 @@ PY
 TOTAL="$("$PYTHON" -c "import sys; print(sum(1 for line in open(sys.argv[1], encoding='utf-8') if line.strip()))" "$GROUND_TRUTH")"
 mkdir -p results
 
+# A fresh run starts request accounting at zero. A resumed run keeps the
+# counter so the displayed request total continues across chunk boundaries.
+if [ ! -s "$OUTPUT" ]; then
+  rm -f "$REQUEST_COUNT_FILE"
+fi
+
 if [ "${DRIMDB_DRY_RUN:-0}" = "1" ]; then
   echo "==> DRIMDB_DRY_RUN=1; stopping before inference"
   exit 0
@@ -248,6 +256,20 @@ else
   echo "==> Skipping smoke test"
 fi
 
+show_progress() {
+  while true; do
+    local images requests
+    images="$(count_scored "$OUTPUT")"
+    requests="$(cat "$REQUEST_COUNT_FILE" 2>/dev/null || echo 0)"
+    printf 'image %s/%s | requests %s\n' "$images" "$TOTAL" "$requests"
+    sleep "${DRIMDB_PROGRESS_INTERVAL:-30}"
+  done
+}
+
+show_progress &
+MONITOR_PID=$!
+trap 'kill "$MONITOR_PID" 2>/dev/null || true' EXIT
+
 previous_scored=-1
 stalled_chunks=0
 
@@ -258,6 +280,8 @@ for ((chunk = 1; chunk <= MAX_CHUNKS; chunk++)); do
     break
   fi
 
+  AGENTIC_PROGRESS_ONLY=1 \
+  AGENTIC_REQUEST_COUNT_FILE="$REQUEST_COUNT_FILE" \
   "$PYTHON" run_pipeline.py \
     --input "$MANIFEST" \
     --output "$OUTPUT" \
@@ -283,6 +307,10 @@ for ((chunk = 1; chunk <= MAX_CHUNKS; chunk++)); do
     break
   fi
 done
+
+kill "$MONITOR_PID" 2>/dev/null || true
+wait "$MONITOR_PID" 2>/dev/null || true
+trap - EXIT
 
 FINAL_SCORED="$(count_scored "$OUTPUT")"
 echo "==> Scored samples: $FINAL_SCORED/$TOTAL"

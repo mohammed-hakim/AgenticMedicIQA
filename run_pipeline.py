@@ -16,6 +16,7 @@ For more options:
 
 import json
 import logging
+import os
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +28,7 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TaskPr
 from rich.logging import RichHandler
 
 from src.agentic.graph import run_pipeline
+from src.agentic.vlm_client import get_request_count
 from src.utils.config import load_model_backends
 from src.utils.execution_logger import ExecutionLogger, LogLevel, CostEstimator
 
@@ -37,10 +39,12 @@ app = typer.Typer(
     add_completion=False
 )
 console = Console()
+_PROGRESS_ONLY = os.getenv("AGENTIC_PROGRESS_ONLY") == "1"
 
-# Configure logging
+# Configure logging. Progress-only mode keeps the console focused on the
+# image/request counter while still showing warnings and errors.
 logging.basicConfig(
-    level=logging.INFO,
+    level=logging.WARNING if _PROGRESS_ONLY else logging.INFO,
     format="%(message)s",
     datefmt="[%X]",
     handlers=[RichHandler(rich_tracebacks=True, console=console)]
@@ -445,7 +449,11 @@ def main(
         "errors": 0,
         "start_time": time.time()
     }
-    
+
+    manifest_ids = {sample.get("sample_id") for sample in samples}
+    completed_before = len(processed_ids & manifest_ids)
+    progress_total = len(samples)
+
     # Process samples with progress bar
     with Progress(
         SpinnerColumn(),
@@ -453,7 +461,8 @@ def main(
         BarColumn(),
         TaskProgressColumn(),
         TimeElapsedColumn(),
-        console=console
+        console=console,
+        disable=_PROGRESS_ONLY,
     ) as progress:
         task = progress.add_task("[cyan]Processing samples...", total=len(samples_to_process))
         
@@ -462,6 +471,13 @@ def main(
             query = sample.get('query', '')
             image_path = sample.get('image_path', '')
             reference_path = sample.get('reference_path')
+
+            if _PROGRESS_ONLY:
+                print(
+                    f"image {completed_before + idx}/{progress_total} | "
+                    f"requests {get_request_count()}",
+                    flush=True,
+                )
 
             progress.update(task, description=f"[cyan]Processing {sample_id}...")
             logger.info(f"[{idx}/{len(samples_to_process)}] Processing sample: {sample_id}")

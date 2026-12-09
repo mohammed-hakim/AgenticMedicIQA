@@ -576,6 +576,20 @@ one-sample smoke test, processes inference in resumable chunks, and writes the
 all-class, Good-vs-Bad, tool-only baseline, and out-of-fold calibration reports
 under `results/`.
 
+During inference it prints a compact progress line every 30 seconds and at the
+start of each image:
+
+```
+image 38/216 | requests 112
+```
+
+The request count is the number of VLM API attempts made by the Planner,
+Executor, and Summarizer. It is persisted in
+`results/drimdb_full_requests.txt`, so it continues across chunk restarts. A
+resumed run starts counting from the value already in that file; if the file is
+absent, the request count starts at zero even when some images were scored by
+an older run. Set `DRIMDB_PROGRESS_INTERVAL` to change the refresh interval.
+
 On Kaggle, attach the public dataset instead of relying on a runtime download:
 
 1. **Add Input** -> **Datasets**

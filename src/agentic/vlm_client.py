@@ -24,6 +24,60 @@ _REASONING_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5", "gpt-6")
 _REASONING_MIN_COMPLETION_TOKENS = 8192
 _DEFAULT_REASONING_EFFORT = "low"
 
+# Lightweight request accounting for long benchmark runs. The optional counter
+# file lets a progress display survive chunked process restarts without parsing
+# model logs.
+_REQUEST_COUNT = 0
+_REQUEST_COUNT_PATH: Optional[Path] = None
+
+
+def configure_request_counter(path: Optional[Path | str] = None) -> None:
+    """Configure the optional counter file and load its current value."""
+    global _REQUEST_COUNT, _REQUEST_COUNT_PATH
+    _REQUEST_COUNT_PATH = Path(path) if path else None
+    _REQUEST_COUNT = 0
+    if _REQUEST_COUNT_PATH is None:
+        return
+    try:
+        _REQUEST_COUNT = int(
+            _REQUEST_COUNT_PATH.read_text(encoding="utf-8").strip() or "0"
+        )
+    except (FileNotFoundError, ValueError, OSError):
+        _REQUEST_COUNT = 0
+
+
+def reset_request_count() -> None:
+    """Reset the in-process counter and persist zero when a file is configured."""
+    global _REQUEST_COUNT
+    _REQUEST_COUNT = 0
+    if _REQUEST_COUNT_PATH is not None:
+        try:
+            _REQUEST_COUNT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _REQUEST_COUNT_PATH.write_text("0", encoding="utf-8")
+        except OSError:
+            pass
+
+
+def get_request_count() -> int:
+    """Return the number of VLM API calls attempted in this process."""
+    return _REQUEST_COUNT
+
+
+def _record_request() -> int:
+    """Increment the request counter before an API call."""
+    global _REQUEST_COUNT
+    _REQUEST_COUNT += 1
+    if _REQUEST_COUNT_PATH is not None:
+        try:
+            _REQUEST_COUNT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            _REQUEST_COUNT_PATH.write_text(str(_REQUEST_COUNT), encoding="utf-8")
+        except OSError:
+            pass
+    return _REQUEST_COUNT
+
+
+configure_request_counter(os.getenv("AGENTIC_REQUEST_COUNT_FILE"))
+
 
 def is_reasoning_model(model_name: str) -> bool:
     """Return True for models that use OpenAI's reasoning-token API."""
@@ -233,6 +287,7 @@ class OpenAIVLMClient(VLMClient):
             request.update(kwargs)
 
             # Make API call
+            _record_request()
             response = self.client.chat.completions.create(**request)
 
             # Extract response text
@@ -356,6 +411,7 @@ class AnthropicVLMClient(VLMClient):
             })
 
             # Make API call
+            _record_request()
             response = self.client.messages.create(
                 model=self.model_name,
                 max_tokens=max_tokens,
@@ -448,6 +504,7 @@ class GoogleVLMClient(VLMClient):
                 ))
 
             # Generate response using new API
+            _record_request()
             response = self.client.models.generate_content(
                 model=self.model_name,
                 contents=content_parts,

@@ -16,9 +16,13 @@ from src.agentic.vlm_client import (
     RateLimitError,
     TimeoutError,
     ResponseParseError,
+    configure_request_counter,
+    get_request_count,
     load_image,
-    create_vlm_client
+    reset_request_count,
+    create_vlm_client,
 )
+from src.agentic import vlm_client
 
 
 class TestImageLoading:
@@ -211,6 +215,17 @@ class TestOpenAIVLMClient:
         with pytest.raises(RateLimitError):
             client.generate("Test prompt", [test_image])
 
+    def test_generate_increments_request_counter(self, mock_openai, test_image):
+        """Each API attempt should advance the progress counter."""
+        mock_class, mock_instance = mock_openai
+        reset_request_count()
+        client = OpenAIVLMClient(model_name="gpt-6-luna", api_key="test-key")
+
+        before = get_request_count()
+        client.generate("Test prompt", [test_image])
+
+        assert get_request_count() == before + 1
+
 
 class TestAnthropicVLMClient:
     """Tests for Anthropic VLM client."""
@@ -355,3 +370,27 @@ class TestVLMClientFactory:
         with pytest.raises(ValueError) as exc_info:
             create_vlm_client("invalid.backend")
         assert "Unsupported backend" in str(exc_info.value)
+
+
+class TestRequestCounter:
+    """Tests for cross-chunk request accounting."""
+
+    def test_request_counter_persists_to_file(self, tmp_path):
+        counter_path = tmp_path / "requests.txt"
+        try:
+            configure_request_counter(counter_path)
+            reset_request_count()
+            assert get_request_count() == 0
+
+            vlm_client._record_request()
+            vlm_client._record_request()
+
+            assert get_request_count() == 2
+            assert counter_path.read_text(encoding="utf-8") == "2"
+
+            # A new process reads the previous total from the counter file.
+            configure_request_counter(counter_path)
+            assert get_request_count() == 2
+        finally:
+            configure_request_counter(None)
+            reset_request_count()
