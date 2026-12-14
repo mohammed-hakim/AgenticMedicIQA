@@ -649,6 +649,43 @@ for score compression, not as a new benchmark. Full-set runs should report
 per-class recall, macro F1, and threshold-independent AUC in addition to SRCC,
 because the three DRIMDB classes are imbalanced.
 
+### Benchmarking individual IQA tools
+
+`scripts/benchmark_iqa_tools.py` runs one `pyiqa` metric at a time on the DRIMDB
+manifest, without the Planner/Executor/Summarizer loop. It is meant for tool
+selection:
+
+```bash
+# Show the curated tool groups
+python scripts/benchmark_iqa_tools.py --list-presets
+
+# Fast classical baselines
+python scripts/benchmark_iqa_tools.py --preset lightweight
+
+# Common recent NR models
+python scripts/benchmark_iqa_tools.py --preset most_used --max-samples 30
+
+# A strong but slower set
+python scripts/benchmark_iqa_tools.py --preset best --max-samples 30
+
+# Explicit tools, including medical-adjacent semantic metrics
+python scripts/benchmark_iqa_tools.py \
+  --tools BRISQUE,NIQE,CLIPIQA,LIQE,TOPIQ_NR,MANIQA,MUSIQ
+```
+
+The script auto-prepares `data/processed/drimdb_full/` when the manifest is
+missing, caches per-image scores in
+`results/drimdb_tool_benchmark/tool_scores.jsonl`, and writes `summary.json` and
+`summary.csv`. Rank metrics use direction-corrected raw scores; MAE/RMSE use a
+per-tool min-max [1, 5] mapping and are descriptive only. Full-reference tools
+are skipped because DRIMDB has no reference images.
+
+There is no medical-specific IQA metric bundled with `pyiqa`. The
+`medical_adjacent` preset (`CLIPIQA`, `LIQE`, `QualiCLIP`) contains general
+semantic NR models often used as baselines on medical images; it is not a
+medical calibration. Add `QAlign` manually only when the GPU/RAM budget allows
+the 7B model.
+
 Notes:
 
 - Use only the 216 top-level originals. Some redistributions include a nested
@@ -703,6 +740,8 @@ medical-agentic-iqa/
 ├── iqa_tools/
 │   └── metadata/tools.json
 ├── scripts/
+│   ├── benchmark_iqa_tools.py       # per-tool DRIMDB benchmark
+│   ├── calibrate_scores.py          # OOF isotonic calibration diagnostic
 │   ├── check_env.py
 │   ├── data_prep/prepare_drimdb.py  # DRIMDB pilot subset + labels
 │   ├── eval_correlation.py
